@@ -1,0 +1,323 @@
+/* =========================================================
+   LOGIN — identidad IMAX Durango
+   Navy #232d5c · Azul #3d93cf · Inter
+   ========================================================= */
+
+:root {
+    --imax-blue: #2176b5;
+    --imax-navy: #232d5c;
+    --imax-navy-deep: #182046;
+    --imax-red: #d92d20;
+    --imax-gray: #f5f7f9;
+    --imax-text: #57595c;
+    --imax-border: #dde3ec;
+}
+
+.auth-page {
+    display: flex;
+    min-height: 100vh;
+    min-height: 100svh;
+    padding: 32px 20px;
+    background:
+        radial-gradient(ellipse 70% 55% at 50% 0%, rgba(0, 108, 255, 0.13), transparent 70%),
+        #f4f6f9;
+    font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+}
+
+/* margin:auto centra sin recortar cuando la tarjeta es más alta que la pantalla */
+.auth-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 24px;
+    width: 100%;
+    max-width: 440px;
+    margin: auto;
+    animation: auth-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.auth-logo {
+    width: 180px;
+    height: auto;
+}
+
+.auth-foot {
+    margin: 0;
+    color: #667085;
+    font-size: 0.78rem;
+}
+
+/* ---------- Tarjeta ---------- */
+
+.auth-card {
+    gap: 0 !important;
+    width: 100%;
+    padding: 0 !important;
+    overflow: hidden;
+    border: 1px solid #e4e8ee !important;
+    border-radius: 20px !important;
+    background: #fff !important;
+    box-shadow:
+        0 1px 2px rgba(24, 41, 98, 0.05),
+        0 24px 56px -16px rgba(24, 41, 98, 0.24) !important;
+}
+
+.auth-card-strip {
+    position: relative;
+    height: 8px;
+    overflow: hidden;
+    background: linear-gradient(90deg, #232d5c, #3d93cf);
+}
+
+.auth-card-strip span {
+    position: absolute;
+    inset: 0 auto 0 -30%;
+    width: 30%;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.75), transparent);
+    animation: auth-scan 4s ease-in-out infinite;
+}
+
+@keyframes auth-scan {
+    to {
+        left: 110%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .auth-card-strip span {
+        display: none;
+    }
+}
+
+.auth-card-header {
+    gap: 6px !important;
+    padding: 28px 36px 0 !important;
+    text-align: center;
+}
+
+.auth-card-title {
+    color: var(--imax-navy) !important;
+    font-size: 1.55rem !important;
+    font-weight: 700 !important;
+    line-height: 1.25;
+}
+
+.auth-card-description {
+    color: var(--imax-text) !important;
+    font-size: 0.9rem !important;
+    line-height: 1.5;
+}
+
+.auth-card-content {
+    padding: 24px 36px 28px !important;
+}
+
+.auth-card form {
+    gap: 18px !important;
+}
+
+.auth-card label {
+    color: var(--imax-navy) !important;
+    font-size: 0.86rem !important;
+    font-weight: 600 !important;
+}
+
+.auth-card input:not([type="checkbox"]):not([type="radio"]) {
+    height: 50px !important;
+    padding: 0 14px !important;
+    border: 1px solid var(--imax-border) !important;
+    border-radius: 10px !important;
+    background: var(--imax-gray) !important;
+    color: var(--imax-navy) !important;
+    font-size: 0.95rem !important;
+    box-shadow: none !important;
+    transition: border-color 0.2s, background 0.2s;
+}
+
+.auth-card input:not([type="checkbox"]):not([type="radio"]):focus {
+    border-color: var(--imax-blue) !important;
+    background: #fff !important;
+    outline: none !important;
+    box-shadow: 0 0 0 3px rgba(0, 108, 255, 0.15) !important;
+}
+
+.auth-field {
+    position: relative;
+}
+
+.auth-field-icon {
+    position: absolute;
+    top: 50%;
+    left: 15px;
+    z-index: 1;
+    color: #9aa6bd;
+    transform: translateY(-50%);
+    pointer-events: none;
+    transition: color 0.2s;
+}
+
+.auth-field:focus-within .auth-field-icon {
+    color: var(--imax-blue);
+}
+
+.auth-card .auth-field input:not([type="checkbox"]) {
+    padding-left: 44px !important;
+}
+
+.auth-card .auth-field button[type="button"] {
+    padding-right: 15px;
+}
+
+.auth-card .auth-remember {
+    color: var(--imax-text) !important;
+    font-size: 0.86rem !important;
+    font-weight: 500 !important;
+    cursor: pointer;
+}
+
+.auth-card .auth-remember [role="checkbox"] {
+    border-color: #98a2b3;
+}
+
+.auth-card input[type="checkbox"] {
+    accent-color: var(--imax-blue);
+}
+
+.auth-card button[type="button"] {
+    color: var(--imax-text) !important;
+}
+
+.auth-card button[type="button"]:hover {
+    color: var(--imax-blue) !important;
+}
+
+.auth-card a {
+    color: var(--imax-blue) !important;
+    font-weight: 600;
+    text-decoration: none !important;
+}
+
+.auth-card a:hover {
+    color: var(--imax-navy) !important;
+}
+
+.auth-card [data-slot="form-message"],
+.auth-card .text-destructive {
+    color: var(--imax-red) !important;
+    font-size: 0.8rem !important;
+}
+
+.auth-card .text-green-600 {
+    color: #0f8a5f !important;
+}
+
+.auth-card button[type="submit"] {
+    width: 100%;
+    min-height: 52px;
+    gap: 10px;
+    border: none !important;
+    border-radius: 10px !important;
+    background: linear-gradient(135deg, var(--imax-navy) 0%, var(--imax-navy-deep) 100%) !important;
+    color: #fff !important;
+    font-size: 0.95rem !important;
+    font-weight: 600 !important;
+    box-shadow: 0 10px 24px -8px rgba(24, 41, 98, 0.55) !important;
+    transition: background 0.3s, box-shadow 0.3s, transform 0.15s;
+    cursor: pointer;
+}
+
+.auth-card button[type="submit"]:hover {
+    background: linear-gradient(135deg, #22377d 0%, var(--imax-navy) 100%) !important;
+    box-shadow: 0 12px 28px -8px rgba(24, 41, 98, 0.7) !important;
+}
+
+.auth-card button[type="submit"]:active {
+    transform: translateY(1px);
+}
+
+.auth-submit-arrow {
+    transition: transform 0.2s;
+}
+
+.auth-card button[type="submit"]:hover .auth-submit-arrow {
+    transform: translateX(4px);
+}
+
+.auth-help {
+    padding-top: 18px;
+    border-top: 1px solid var(--imax-border);
+    font-size: 0.82rem !important;
+}
+
+@keyframes auth-rise {
+    from {
+        opacity: 0;
+        transform: translateY(14px);
+    }
+
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .auth-inner {
+        animation: none;
+    }
+}
+
+.auth-card button[type="submit"]:disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
+}
+
+.auth-logout-link,
+.auth-switch-button {
+    color: var(--imax-blue) !important;
+    font-weight: 600;
+}
+
+.auth-logout-link:hover,
+.auth-switch-button:hover {
+    color: var(--imax-navy) !important;
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 480px) {
+    .auth-page {
+        padding: 24px 16px;
+    }
+
+    .auth-card-header {
+        padding: 24px 22px 0 !important;
+    }
+
+    .auth-card-content {
+        padding: 22px 22px 24px !important;
+    }
+}
+
+/* Laptops con poca altura: menos espacio para que el botón quede a la vista */
+@media (max-height: 800px) {
+    .auth-page {
+        padding-block: 20px;
+    }
+
+    .auth-inner {
+        gap: 16px;
+    }
+
+    .auth-logo {
+        width: 150px;
+    }
+
+    .auth-card-header {
+        padding-top: 20px !important;
+    }
+
+    .auth-card-content {
+        padding-block: 18px 20px !important;
+    }
+}
