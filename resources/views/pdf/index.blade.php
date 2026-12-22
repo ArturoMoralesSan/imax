@@ -6,11 +6,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Servicios</title>
     <!-- Bootstrap CSS -->
-    <link rel="stylesheet" href="{{ public_path('css/bootstrap-4.0.0.min.css') }}">
+    @include('pdf.partials.styles')
 </head>
 <body>
     <div class="page_break mt-4">
-        <img style="width: 160px;display: block;margin: 0 auto;" src="{{ public_path('img/imax-logo1.png') }}" alt="">
+        <img style="width: 160px;display: block;margin: 0 auto;" src="@include('pdf.partials.logo-src')" alt="">
         <div class="row">
             <div class="col-md-12">
                 <h6>Reporte del periodo ({{ $start_date }} al {{ $end_date }})</h6>

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <title>Reporte de Servicios</title>
-    <link rel="stylesheet" href="{{ public_path('css/bootstrap-4.0.0.min.css') }}">
+    @include('pdf.partials.styles')
     <style>
         body {
             font-size: 12px;
@@ -23,7 +23,7 @@
 </head>
 <body>
     <div class="page_break mt-4">
-        <img style="width: 160px; display: block; margin: 0 auto;" src="{{ public_path('img/imax-logo1.png') }}" alt="IMAX Logo">
+        <img style="width: 160px; display: block; margin: 0 auto;" src="@include('pdf.partials.logo-src')" alt="IMAX Logo">
         
         <div class="text-center my-3">
             <h3>Reporte de {{ $doctorName }}</h3>     

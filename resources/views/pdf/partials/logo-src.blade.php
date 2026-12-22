@@ -1,0 +1,1 @@
+data:image/png;base64,{{ base64_encode(file_get_contents(resource_path('pdf/imax-logo1.png'))) }}

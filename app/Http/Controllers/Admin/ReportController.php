@@ -17,6 +17,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
+use Illuminate\View\View;
 use Luecano\NumeroALetras\NumeroALetras;
 
 /**
@@ -149,17 +150,23 @@ class ReportController extends Controller
         return $this->pdf('pdf.daily-closures', ['closures' => $closures, 'date' => $date], "cierre-{$date}.pdf");
     }
 
-    /** Nota de venta impresa sobre el formato de la clínica. */
-    public function note(Request $request, Service $service): Response
+    /** Nota de venta en ticket térmico de 80 mm. */
+    public function note(Request $request, Service $service): View
     {
         BranchAccess::ensure($request->user(), $service->branch_id);
 
+        $service->load(['branch:id,name', 'doctor:id,name,last_name', 'studies:id,name', 'payments:id,name']);
+
         $formatter = new NumeroALetras;
         $formatter->conector = 'Y';
-        $service->letter = $formatter->toMoney($service->cost, 2, 'pesos', 'centavos');
-        $service->day = $service->date?->format('d');
 
-        return $this->pdf('pdf.note', ['service' => $service], "nota-{$service->id}.pdf");
+        return view('notes.ticket', [
+            'service' => $service,
+            'appName' => config('app.name'),
+            // El servicio no guarda quién lo capturó: vendedor es quien imprime la nota.
+            'seller' => $request->user()->name,
+            'letter' => $formatter->toMoney($service->cost, 2, 'pesos', 'centavos'),
+        ]);
     }
 
     private function expensesOf(Branch $branch, Period $period): Collection

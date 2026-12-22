@@ -4,8 +4,7 @@
     <meta charset="UTF-8">
     <title>Corte General Diario</title>
 
-    <link rel="stylesheet"
-          href="{{ public_path('css/bootstrap-4.0.0.min.css') }}">
+    @include('pdf.partials.styles')
 
     <style>
         body { font-size: 12px; }
@@ -19,7 +18,7 @@
 
     {{-- LOGO --}}
     <img style="width:160px; display:block; margin:0 auto;"
-         src="{{ public_path('img/imax-logo1.png') }}">
+         src="@include('pdf.partials.logo-src')">
 
     <h5 class="text-center mt-3">
         Corte General Diario

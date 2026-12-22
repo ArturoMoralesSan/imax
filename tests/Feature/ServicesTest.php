@@ -91,7 +91,7 @@ class ServicesTest extends TestCase
     public function test_la_nota_requiere_sesion(): void
     {
         $service = $this->createService();
-        $this->get("/notas/{$service->id}")->assertOk()->assertHeader('content-type', 'application/pdf');
+        $this->get("/notas/{$service->id}")->assertOk()->assertViewIs('notes.ticket')->assertSee('Folio')->assertSee('Vendedor: ')->assertSee('Cant');
 
         auth()->logout();
         $this->get("/notas/{$service->id}")->assertRedirect('/login');
