@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+    // Access Token de la aplicación en mercadopago.com.mx/developers. Vacío = sin pago en línea.
+    'mercadopago' => [
+        'access_token' => env('MERCADOPAGO_ACCESS_TOKEN'),
+    ],
+
 ];

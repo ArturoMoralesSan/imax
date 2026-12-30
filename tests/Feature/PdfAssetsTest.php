@@ -39,4 +39,16 @@ class PdfAssetsTest extends TestCase
         $this->assertStringContainsString('src="data:image/png;base64,', $html);
         $this->assertStringContainsString('/Subtype /Image', Pdf::loadHTML($html)->output());
     }
+
+    public function test_la_nota_lleva_su_formato_de_fondo(): void
+    {
+        $this->app->usePublicPath('/no/existe');
+
+        $service = (object) [
+            'id' => 1, 'folio' => null, 'day' => '01', 'month' => '12', 'year' => '2026', 'patient' => 'Ana',
+            'list_studies' => 'Panorámica', 'cost' => 100, 'letter' => 'CIEN PESOS',
+        ];
+
+        $this->assertStringContainsString('/Subtype /Image', Pdf::loadView('pdf.note', ['service' => $service])->output());
+    }
 }

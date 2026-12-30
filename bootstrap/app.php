@@ -53,6 +53,9 @@ return Application::configure(basePath: dirname(__DIR__))
         |--------------------------------------------------------------------------
         */
 
+        // Quien ya tiene sesión y abre /login va al panel, no a la portada pública.
+        $middleware->redirectUsersTo('/admin/dashboard');
+
         $middleware->web(append: [
             HandleAppearance::class,
             HandleInertiaRequests::class,

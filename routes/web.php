@@ -5,6 +5,9 @@ use App\Http\Controllers\Admin\ClosureController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DeletionController;
 use App\Http\Controllers\Admin\DoctorController;
+use App\Http\Controllers\Admin\EventAttendeeController;
+use App\Http\Controllers\Admin\EventController;
+use App\Http\Controllers\Admin\EventTaskController;
 use App\Http\Controllers\Admin\ExpenseController;
 use App\Http\Controllers\Admin\GiveawayController;
 use App\Http\Controllers\Admin\NotificationController;
@@ -17,10 +20,14 @@ use App\Http\Controllers\Admin\StatisticsController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Public\AutoCloseController;
 use App\Http\Controllers\Public\DeletionReviewController;
+use App\Http\Controllers\Public\EventController as PublicEventController;
 use App\Http\Controllers\Public\GiveawayController as PublicGiveawayController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', fn () => redirect()->route('admin.dashboard'))->name('home');
+// La portada es la página pública de eventos; el personal entra por /login.
+Route::get('/', [PublicEventController::class, 'index'])->name('home');
+// Enlaces ya compartidos.
+Route::redirect('eventos', '/');
 
 /*
 |--------------------------------------------------------------------------
@@ -46,6 +53,23 @@ Route::middleware('signed')->group(function () {
 Route::get('notas/{service}', [ReportController::class, 'note'])
     ->middleware(['auth', 'permission:services.view'])
     ->name('notes.show');
+
+/*
+|--------------------------------------------------------------------------
+| Página pública de eventos
+|--------------------------------------------------------------------------
+*/
+
+Route::prefix('eventos')->name('public-events.')->group(function () {
+    Route::get('registro/{attendee:token}', [PublicEventController::class, 'result'])->middleware('throttle:60,1')->name('result');
+    Route::post('registro/{attendee:token}/pagar', [PublicEventController::class, 'retry'])->middleware('throttle:10,1')->name('retry');
+
+    Route::whereNumber('event')->group(function () {
+        Route::get('{event}', [PublicEventController::class, 'show'])->name('show');
+        Route::get('{event}/cartel', [PublicEventController::class, 'image'])->name('image');
+        Route::post('{event}/registro', [PublicEventController::class, 'register'])->middleware('throttle:10,1')->name('register');
+    });
+});
 
 /*
 |--------------------------------------------------------------------------
@@ -168,6 +192,29 @@ Route::middleware(['auth', 'verified'])
             ->name('giveaways.participants')
             ->middleware('permission:giveaways.view');
         $crud('giveaways', GiveawayController::class);
+
+        /*
+        | Eventos: checklist y asistentes
+        */
+        $crud('events', EventController::class);
+        Route::prefix('events/{event}')->name('events.')->whereNumber('event')->scopeBindings()->group(function () {
+            Route::middleware('permission:events.view')->group(function () {
+                Route::get('/', [EventController::class, 'show'])->name('show');
+                Route::get('image', [EventController::class, 'image'])->name('image');
+            });
+
+            Route::middleware('permission:events.edit')->group(function () {
+                Route::post('tasks', [EventTaskController::class, 'store'])->name('tasks.store');
+                Route::put('tasks/{task}', [EventTaskController::class, 'update'])->name('tasks.update');
+                Route::delete('tasks/{task}', [EventTaskController::class, 'destroy'])->name('tasks.destroy');
+
+                Route::post('attendees', [EventAttendeeController::class, 'store'])->name('attendees.store');
+                Route::put('attendees/{attendee}', [EventAttendeeController::class, 'update'])->name('attendees.update');
+                Route::patch('attendees/{attendee}/status', [EventAttendeeController::class, 'status'])->name('attendees.status');
+                Route::post('attendees/{attendee}/confirm', [EventAttendeeController::class, 'confirm'])->middleware('throttle:30,1')->name('attendees.confirm');
+                Route::delete('attendees/{attendee}', [EventAttendeeController::class, 'destroy'])->name('attendees.destroy');
+            });
+        });
 
         /*
         | Seguridad

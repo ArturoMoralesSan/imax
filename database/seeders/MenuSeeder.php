@@ -55,7 +55,12 @@ class MenuSeeder extends Seeder
             ['Validar participante', 'BadgeCheck', 'admin.giveaways.validator', 'giveaways.validate'],
         ]);
 
-        $this->menu('Administración', 'Settings', 7, [
+        $this->menu('Eventos', 'CalendarDays', 7, [
+            ['Nuevo evento', 'FilePlus', 'admin.events.create', 'events.create'],
+            ['Lista de eventos', 'CalendarDays', 'admin.events.index', 'events.view'],
+        ]);
+
+        $this->menu('Administración', 'Settings', 8, [
             ['Solicitudes de eliminación', 'Trash2', 'admin.delete-requests.index', 'delete-requests.view'],
             ['Usuarios', 'Users', 'admin.users.index', 'users.view'],
             ['Roles', 'Shield', 'admin.roles.index', 'roles.view'],

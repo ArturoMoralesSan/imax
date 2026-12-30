@@ -29,6 +29,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'statistics' => ['view'],
             'closures' => ['view'],
             'giveaways' => [...$crud, 'validate'],
+            'events' => $crud,                 // edit: también checklist y asistentes
             'users' => $crud,
             'roles' => $crud,
             'permissions' => $crud,
