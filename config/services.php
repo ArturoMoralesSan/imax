@@ -38,6 +38,8 @@ return [
     // Access Token de la aplicación en mercadopago.com.mx/developers. Vacío = sin pago en línea.
     'mercadopago' => [
         'access_token' => env('MERCADOPAGO_ACCESS_TOKEN'),
+        // Clave secreta de Webhooks de la misma aplicación. Vacía = no se revisa la firma del aviso.
+        'webhook_secret' => env('MERCADOPAGO_WEBHOOK_SECRET'),
     ],
 
 ];

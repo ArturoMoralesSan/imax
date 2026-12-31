@@ -6,9 +6,9 @@ import { computed, ref } from 'vue';
 import EventCountdown from '@/components/public/EventCountdown.vue';
 import PublicShell from '@/components/public/PublicShell.vue';
 import { priceText } from '@/lib/publicEvent';
-import type { PublicEvent, PublicPhase } from '@/lib/publicEvent';
+import type { PublicEvent, PublicPartner, PublicPhase } from '@/lib/publicEvent';
 
-const props = defineProps<{ event: PublicEvent; profiles: Record<string, string>; eventsUrl: string }>();
+const props = defineProps<{ event: PublicEvent; partners: PublicPartner[]; profiles: Record<string, string>; eventsUrl: string }>();
 
 const phaseState: Record<PublicPhase['state'], string> = { past: 'Terminó', current: 'Vigente', upcoming: 'Próximamente' };
 const art = computed(() => props.event.image_url ?? props.event.image_mobile_url);
@@ -17,6 +17,7 @@ const links = computed(() => [
     { label: 'Todos los eventos', href: props.eventsUrl },
     ...(props.event.description ? [{ label: 'El evento', href: '#evento' }] : []),
     ...(props.event.phases.length && !props.event.ended ? [{ label: 'Precios', href: '#precios' }] : []),
+    ...(props.partners.length ? [{ label: 'Partners', href: '#partners' }] : []),
     ...(props.event.ended ? [] : [{ label: 'Comprar', href: '#comprar' }]),
 ]);
 const summary = computed(() => [
@@ -92,6 +93,17 @@ const submit = () => form.transform((data) => ({ ...data, price: props.event.pri
                         <h3>{{ p.name }}</h3>
                         <strong>{{ priceText(p.price) }}</strong>
                         <span>{{ p.ends_at ? `Del ${p.starts_at} al ${p.ends_at}` : `Desde el ${p.starts_at}` }}</span>
+                    </li>
+                </ul>
+            </section>
+
+            <section v-if="partners.length" id="partners" class="ev-section">
+                <h2>Partners</h2>
+                <ul class="ev-partners">
+                    <li v-for="p in partners" :key="p.id">
+                        <component :is="p.url ? 'a' : 'div'" v-bind="p.url ? { href: p.url, target: '_blank', rel: 'noopener' } : {}">
+                            <img :src="p.logo_url" :alt="p.name" loading="lazy" />
+                        </component>
                     </li>
                 </ul>
             </section>
@@ -352,11 +364,11 @@ h2 {
     overflow-wrap: anywhere;
 }
 
-#precios {
+:is(#precios, #partners) {
     padding-top: 0;
 }
 
-#precios:first-child {
+:is(#precios, #partners):first-child {
     padding-top: clamp(56px, 6vw, 100px);
 }
 
@@ -404,6 +416,33 @@ h2 {
 .current .ev-state {
     color: var(--sky);
     font-weight: 700;
+}
+
+.ev-partners {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+    gap: 20px;
+}
+
+.ev-partners li > * {
+    display: grid;
+    height: 130px;
+    padding: 22px;
+    border: 1px solid #dde4ed;
+    border-radius: 22px;
+    background: #fff;
+    place-items: center;
+}
+
+.ev-partners a:hover {
+    border-color: #409dcd;
+}
+
+.ev-partners img {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
 }
 
 /* Compra */
@@ -640,7 +679,7 @@ legend {
     vertical-align: -2px;
 }
 
-:is(.ev-cta, .ev-pay):focus-visible {
+:is(.ev-cta, .ev-pay, .ev-partners a):focus-visible {
     outline: 3px solid #409dcd;
     outline-offset: 4px;
 }

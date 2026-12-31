@@ -13,14 +13,16 @@ class EventConfirmedMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: "Registro confirmado: {$this->attendee->event->name}");
+        return new Envelope(subject: "Tu lugar está confirmado: {$this->attendee->event->name}");
     }
 
     public function content(): Content
     {
         return new Content(view: 'emails.evento_confirmado', with: [
             'event' => $this->attendee->event,
-            // Quien se capturó en el panel no tiene página de registro.
+            // El cartel solo se entrega mientras el evento esté publicado.
+            'poster' => $this->attendee->event->is_public && $this->attendee->event->image ? url($this->attendee->event->imageUrl('image', 'public-events.image')) : null,
+            'qr' => $this->attendee->qrPng(),
             'url' => $this->attendee->token ? route('public-events.result', $this->attendee->token) : null,
         ]);
     }

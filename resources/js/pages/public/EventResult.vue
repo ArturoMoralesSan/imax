@@ -6,8 +6,8 @@ import { computed, watch } from 'vue';
 import { money } from '@/lib/format';
 
 const props = defineProps<{
-    attendee: { name: string; status: 'paid' | 'pending' | 'interested'; amount: number; phase: string | null; folio: string; emailed_to: string | null; whatsapp_url: string | null };
-    event: { name: string; location: string | null; starts_at: string };
+    attendee: { name: string; status: 'paid' | 'pending' | 'interested'; amount: number; phase: string | null; folio: string | null; qr_url: string | null; emailed_to: string | null; whatsapp_url: string | null };
+    event: { name: string; location: string | null; starts_at: string; image_url: string | null };
     rejected: boolean;
     retryUrl: string | null;
     eventsUrl: string;
@@ -15,7 +15,12 @@ const props = defineProps<{
 
 const view = computed(() => {
     if (props.attendee.status === 'paid') {
-        return { icon: CircleCheck, tone: 'ok', title: '¡Tu lugar está confirmado!', text: props.attendee.emailed_to ? `Enviamos la confirmación a ${props.attendee.emailed_to}. Si no la ves, revisa tu correo no deseado.` : 'Guarda esta página o toma una captura: el folio es tu comprobante.' };
+        return {
+            icon: CircleCheck,
+            tone: 'ok',
+            title: props.attendee.amount ? '¡Gracias por tu compra!' : '¡Gracias por acompañarnos!',
+            text: `${props.attendee.name}, tu lugar está confirmado. Te esperamos en ${props.event.name}.`,
+        };
     }
 
     if (props.attendee.status === 'pending' && !props.rejected) {
@@ -48,14 +53,21 @@ const retry = () => props.retryUrl && form.post(props.retryUrl, { preserveState:
     <main class="page">
         <article class="ticket">
             <img src="/img/imax-logo1.png" alt="IMAX" class="logo" />
+            <img v-if="event.image_url && attendee.status === 'paid'" :src="event.image_url" :alt="`Cartel de ${event.name}`" class="poster" />
             <div class="outcome" :class="view.tone" role="status">
                 <component :is="view.icon" :size="44" />
                 <h1>{{ view.title }}</h1>
                 <p>{{ view.text }}</p>
             </div>
 
+            <div v-if="attendee.folio" class="folio">
+                <span>Tu folio</span>
+                <strong>{{ attendee.folio }}</strong>
+                <img v-if="attendee.qr_url" :src="attendee.qr_url" alt="Código QR de tu entrada" width="220" height="220" />
+                <span>Presenta este código en la entrada. Sirve una sola vez.</span>
+            </div>
+
             <dl>
-                <div><dt>Folio</dt><dd class="folio">{{ attendee.folio }}</dd></div>
                 <div><dt>Nombre</dt><dd>{{ attendee.name }}</dd></div>
                 <div><dt>Evento</dt><dd>{{ event.name }}</dd></div>
                 <div><dt>Fecha</dt><dd>{{ event.starts_at }}</dd></div>
@@ -63,6 +75,9 @@ const retry = () => props.retryUrl && form.post(props.retryUrl, { preserveState:
                 <div><dt>{{ attendee.status === 'paid' ? 'Pagado' : 'Total' }}</dt><dd>{{ attendee.amount ? money(attendee.amount) : 'Sin costo' }}<template v-if="attendee.phase"> ({{ attendee.phase }})</template></dd></div>
             </dl>
 
+            <p v-if="attendee.status === 'paid'" class="saved">
+                {{ attendee.emailed_to ? `Enviamos la confirmación a ${attendee.emailed_to}. Si no la ves, revisa tu correo no deseado.` : 'Guarda esta página o toma una captura: el folio es tu comprobante.' }}
+            </p>
             <p v-if="saleError" class="error" role="alert">{{ saleError }}</p>
             <button v-if="attendee.status !== 'paid' && retryUrl" type="button" :class="view.tone === 'bad' ? 'primary' : 'secondary'" :disabled="form.processing" @click="retry">
                 {{ form.processing ? 'Un momento…' : view.tone === 'bad' ? 'Intentar de nuevo' : 'Aún no he pagado: ir a Mercado Pago' }}
@@ -156,8 +171,39 @@ dd {
     overflow-wrap: anywhere;
 }
 
+.poster {
+    width: 100%;
+    max-height: 260px;
+    border-radius: 12px;
+    object-fit: contain;
+}
+
 .folio {
-    font-size: 18px;
+    display: grid;
+    padding: 14px;
+    border-radius: 12px;
+    background: #eaf4fb;
+    color: #4b5672;
+    text-align: center;
+}
+
+.folio img {
+    margin: 8px auto;
+    border-radius: 10px;
+}
+
+.folio strong {
+    color: #182962;
+    font-size: 32px;
+    font-weight: 800;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.saved {
+    margin: 0;
+    color: #55607a;
+    text-align: center;
 }
 
 button {

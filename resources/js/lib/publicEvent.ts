@@ -24,4 +24,6 @@ export type PublicEvent = {
     action: string;
 };
 
+export type PublicPartner = { id: number; name: string; url: string | null; logo_url: string };
+
 export const priceText = (value: number): string => (value ? money(value) : 'Sin costo');

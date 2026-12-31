@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Event;
 use App\Models\EventAttendee;
+use App\Models\EventPartner;
 use App\Models\EventPhase;
 use App\Models\EventTask;
 use App\Services\EventConfirmation;
@@ -56,6 +57,7 @@ class EventController extends Controller
                 'image_url' => $event->imageUrl(),
                 'image_mobile_url' => $event->imageUrl('image_mobile'),
                 'current_price' => $event->currentPrice(),
+                'ended' => $event->hasEnded(),
                 'public_url' => $event->is_public ? route('public-events.show', $event) : null,
                 'phases' => $event->phases->map(fn (EventPhase $p) => [
                     ...$p->only(['id', 'name', 'price']),
@@ -65,10 +67,17 @@ class EventController extends Controller
                 ]),
             ],
             'tasks' => $event->tasks->map->only(['id', 'name', 'status']),
+            'partners' => $event->partners->map(fn (EventPartner $p) => [
+                ...$p->only(['id', 'name', 'url']),
+                'logo_url' => $p->logoUrl(),
+            ]),
             'attendees' => $event->attendees->map(fn (EventAttendee $a) => [
-                ...$a->only(['id', 'name', 'phone', 'email', 'profile', 'status', 'amount', 'payment_method', 'phase', 'notes']),
+                ...$a->only(['id', 'folio', 'name', 'phone', 'email', 'profile', 'status', 'amount', 'payment_method', 'phase', 'notes']),
                 'follow_up_on' => $a->follow_up_on?->format('Y-m-d'),
                 'emailed_at' => $a->emailed_at?->format('d/m/Y h:i A'),
+                // La misma página que recibe quien compra, con su folio y su QR.
+                'ticket_url' => $a->status === 'paid' && $a->token ? route('public-events.result', $a->token, false) : null,
+                'checked_in_at' => $a->checked_in_at?->format('d/m/Y h:i A'),
                 'whatsapp_url' => $a->status === 'paid' ? $confirmation->whatsappUrl($a->setRelation('event', $event)) : null,
             ]),
             'taskStatuses' => EventTask::STATUSES,
@@ -126,7 +135,9 @@ class EventController extends Controller
             return back();
         }
 
+        $logos = $event->partners->pluck('logo')->all();
         $event->delete();
+        array_map($this->deleteImage(...), $logos);
         $this->deleteImage($event->image);
         $this->deleteImage($event->image_mobile);
         Toast::success('Evento eliminado.');

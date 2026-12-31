@@ -133,6 +133,47 @@ class EventsTest extends TestCase
         $this->assertModelMissing($task);
     }
 
+    public function test_partners_con_logo_y_enlace(): void
+    {
+        $event = $this->createEvent(['is_public' => '1']);
+        $other = $this->createEvent(['is_public' => '1']);
+        $url = "/admin/events/{$event->id}/partners";
+
+        $this->post($url, ['name' => ''])->assertSessionHasErrors(['name', 'logo']);
+        $this->post($url, ['name' => 'X', 'url' => 'javascript:alert(1)', 'logo' => $this->png()])->assertSessionHasErrors('url');
+        $this->post($url, ['name' => 'X', 'logo' => UploadedFile::fake()->createWithContent('x.php', '<?php echo 1;')])->assertSessionHasErrors('logo');
+        $this->assertSame(0, $event->partners()->count());
+
+        // Sin https:// se completa.
+        $this->post($url, ['name' => 'Acme', 'url' => 'acme.com', 'logo' => $this->png()])->assertSessionHasNoErrors();
+        $partner = $event->partners()->firstOrFail();
+        $old = $partner->logo;
+        $this->assertSame('https://acme.com', $partner->url);
+        $this->get("/admin/events/{$event->id}")->assertInertia(fn (Page $p) => $p->where('partners.0.logo_url', $partner->logoUrl()));
+        $this->get("/eventos/{$event->id}")->assertInertia(fn (Page $p) => $p->where('partners.0.url', 'https://acme.com')->where('partners.0.logo_url', $partner->logoUrl('public-events.partner-logo')));
+        $this->get($partner->logoUrl())->assertOk()->assertHeader('Content-Type', 'image/png');
+        $this->get($partner->logoUrl('public-events.partner-logo'))->assertOk();
+        $this->get("/eventos/{$other->id}/partners/{$partner->id}/logo")->assertNotFound();
+        $this->delete("/admin/events/{$other->id}/partners/{$partner->id}")->assertNotFound();
+
+        // Sin elegir otro logo se conserva; al cambiarlo se borra el anterior.
+        $this->post("{$url}/{$partner->id}", ['_method' => 'put', 'name' => 'Acme 2', 'url' => ''])->assertSessionHasNoErrors();
+        $this->assertSame([$old, null], [$partner->refresh()->logo, $partner->url]);
+        $this->post("{$url}/{$partner->id}", ['_method' => 'put', 'name' => 'Acme 2', 'logo' => $this->png()])->assertSessionHasNoErrors();
+        $this->assertFileDoesNotExist("{$this->folder}/{$old}");
+
+        $event->update(['is_public' => false]);
+        $this->get($partner->refresh()->logoUrl('public-events.partner-logo'))->assertNotFound();
+
+        $this->delete("{$url}/{$partner->id}")->assertSessionHasNoErrors();
+        $this->assertSame([], glob("{$this->folder}/*"));
+
+        // Al eliminar el evento también se borran los logos.
+        $this->post($url, ['name' => 'Acme', 'logo' => $this->png()])->assertSessionHasNoErrors();
+        $this->delete("/admin/events/{$event->id}");
+        $this->assertSame([], glob("{$this->folder}/*"));
+    }
+
     public function test_asistentes_y_seguimiento(): void
     {
         $event = $this->createEvent();
@@ -172,6 +213,7 @@ class EventsTest extends TestCase
         $this->get("/admin/events/{$event->id}")->assertOk();
         $this->post("/admin/events/{$event->id}/tasks", ['name' => 'X'])->assertForbidden();
         $this->post("/admin/events/{$event->id}/attendees", [])->assertForbidden();
+        $this->post("/admin/events/{$event->id}/partners", [])->assertForbidden();
 
         auth()->logout();
         $this->get("/admin/events/{$event->id}")->assertRedirect('/login');

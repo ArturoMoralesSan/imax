@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 
 class Event extends Model
 {
@@ -28,6 +29,39 @@ class Event extends Model
     public function phases(): HasMany
     {
         return $this->hasMany(EventPhase::class)->orderBy('starts_at')->orderBy('id');
+    }
+
+    public function partners(): HasMany
+    {
+        return $this->hasMany(EventPartner::class)->orderBy('id');
+    }
+
+    /**
+     * Iniciales del nombre para los folios: "Congreso de Ortodoncia 2027" es CO.
+     * Si otro evento ya las usa, llevan un número: CO2.
+     */
+    public function newFolioPrefix(): string
+    {
+        // Solo cuentan las palabras: ni años ni conectores.
+        preg_match_all('/[A-Z][A-Z0-9]*/', Str::upper(Str::ascii($this->name)), $match);
+        $skip = ['A', 'AL', 'CON', 'DE', 'DEL', 'E', 'EL', 'EN', 'LA', 'LAS', 'LOS', 'O', 'PARA', 'POR', 'Y'];
+        $words = array_values(array_diff($match[0], $skip));
+
+        $initials = match (count($words)) {
+            0 => 'E',
+            // Con una sola palabra, una letra diría muy poco: "Congreso" es CON.
+            1 => substr($words[0], 0, 3),
+            default => implode('', array_map(fn (string $w) => $w[0], array_slice($words, 0, 5))),
+        };
+
+        $prefix = $initials;
+
+        // EV era el inicio de los folios anteriores (EV-00001).
+        for ($n = 2; $prefix === 'EV' || static::query()->where('folio_prefix', $prefix)->exists(); $n++) {
+            $prefix = $initials.$n;
+        }
+
+        return $prefix;
     }
 
     /**

@@ -26,7 +26,7 @@ class PublicEventsTest extends TestCase
     {
         parent::setUp();
         $this->travelTo('2027-01-10 12:00:00');
-        config(['services.mercadopago.access_token' => 'TEST-token']);
+        config(['services.mercadopago.access_token' => 'TEST-token', 'services.mercadopago.webhook_secret' => null]);
         Http::preventStrayRequests();
         Http::fake([
             'api.mercadopago.com/checkout/preferences' => fn () => Http::response(['init_point' => 'https://mp.test/pagar'], $this->checkoutStatus),
@@ -141,6 +141,22 @@ class PublicEventsTest extends TestCase
         $this->assertSame('interested', $attendee->refresh()->status);
     }
 
+    public function test_con_clave_secreta_el_aviso_debe_venir_firmado(): void
+    {
+        config(['services.mercadopago.webhook_secret' => 'clave']);
+        $this->register($this->event());
+        $attendee = EventAttendee::sole();
+        $sign = fn (string $id, string $secret) => ['x-request-id' => 'abc', 'x-signature' => 'ts=1700000000,v1='.hash_hmac('sha256', "id:{$id};request-id:abc;ts:1700000000;", $secret)];
+
+        $this->notify('51', $attendee)->assertUnauthorized();
+        $this->withHeaders($sign('51', 'otra'))->notify('51', $attendee)->assertUnauthorized();
+        $this->withHeaders($sign('50', 'clave'))->notify('51', $attendee)->assertUnauthorized();
+        $this->assertSame('pending', $attendee->refresh()->status);
+
+        $this->withHeaders($sign('51', 'clave'))->notify('51', $attendee)->assertOk();
+        $this->assertSame('paid', $attendee->refresh()->status);
+    }
+
     public function test_al_regresar_se_confirma_sin_esperar_el_aviso(): void
     {
         $this->register($this->event());
@@ -149,7 +165,8 @@ class PublicEventsTest extends TestCase
 
         $this->payment = ['status' => 'approved', 'external_reference' => $attendee->token, 'transaction_amount' => 500, 'currency_id' => 'MXN'];
         $this->get("/eventos/registro/{$attendee->token}?payment_id=15&status=approved")
-            ->assertInertia(fn (Page $p) => $p->component('public/EventResult')->where('attendee.status', 'paid'));
+            ->assertInertia(fn (Page $p) => $p->component('public/EventResult')->where('attendee.status', 'paid')
+                ->where('attendee.name', 'Ana')->where('attendee.folio', 'CON-0001')->where('event.name', 'Congreso')->where('event.image_url', null));
         $this->get('/eventos/registro/otro')->assertNotFound();
     }
 
@@ -211,17 +228,144 @@ class PublicEventsTest extends TestCase
         $this->notify('30', $attendee);
         Mail::assertSentCount(1);
         Mail::assertSent(EventConfirmedMail::class, function (EventConfirmedMail $mail) use ($attendee) {
-            $mail->assertHasTo('ana@example.com')->assertSeeInHtml($attendee->folio())->assertSeeInHtml('$500.00')->assertSeeInHtml("/eventos/registro/{$attendee->token}");
+            $mail->assertHasTo('ana@example.com')->assertSeeInHtml($attendee->refresh()->folio)->assertSeeInHtml('$500.00')->assertSeeInHtml("/eventos/registro/{$attendee->token}");
 
             return true;
         });
         $this->get("/eventos/registro/{$attendee->token}")->assertInertia(fn (Page $p) => $p
             ->where('attendee.emailed_to', 'ana@example.com')
-            ->where('attendee.whatsapp_url', fn ($url) => str_starts_with($url, 'https://wa.me/?text=') && str_contains($url, $attendee->folio())));
+            ->where('attendee.whatsapp_url', fn ($url) => str_starts_with($url, 'https://wa.me/?text=') && str_contains($url, $attendee->refresh()->folio)));
 
         // Sin costo se confirma al registrarse.
         $this->register($this->event(['price' => 0]), 0);
         Mail::assertSentCount(2);
+    }
+
+    public function test_el_folio_es_consecutivo_por_evento_y_solo_al_pagar(): void
+    {
+        $this->buildClinic();
+        [$a, $b] = [$this->event(['name' => 'Congreso de Ortodoncia 2027']), $this->event(['name' => 'Curso Óseo'])];
+        $buy = function (Event $event, string $payment): EventAttendee {
+            $this->register($event);
+            $attendee = EventAttendee::query()->latest('id')->firstOrFail();
+            $this->assertNull($attendee->folio);
+            $this->get("/eventos/registro/{$attendee->token}")->assertInertia(fn (Page $p) => $p->where('attendee.folio', null));
+            $this->notify($payment, $attendee)->assertOk();
+
+            return $attendee->refresh();
+        };
+
+        $first = $buy($a, '41');
+        $this->assertSame('CO-0001', $first->folio);
+        $this->get("/eventos/registro/{$first->token}")->assertInertia(fn (Page $p) => $p->where('attendee.folio', $first->folio));
+        // Otro evento con las mismas iniciales no repite folios.
+        $this->assertSame('CO2-0001', $buy($b, '42')->folio);
+        // Renombrar el evento no cambia sus iniciales.
+        $a->refresh()->update(['name' => 'Simposio Anual']);
+
+        // En el panel también, y editar no lo cambia.
+        $this->actingAs($this->admin);
+        $url = "/admin/events/{$a->id}/attendees";
+        $person = ['name' => 'Luis', 'phone' => '6181234567', 'status' => 'interested', 'amount' => 0];
+        $this->post($url, $person);
+        $second = $a->attendees()->where('name', 'Luis')->sole();
+        $this->assertNull($second->folio);
+        $this->patch("{$url}/{$second->id}/status", ['status' => 'paid']);
+        $this->put("{$url}/{$second->id}", [...$person, 'status' => 'paid']);
+        $this->assertSame('CO-0002', $second->refresh()->folio);
+        $this->get("/admin/events/{$a->id}")->assertInertia(fn (Page $p) => $p->where('attendees.1.folio', $second->folio));
+
+        // El folio de un asistente eliminado no se vuelve a usar.
+        $second->delete();
+        $this->assertSame('CO-0003', $buy($a, '43')->folio);
+    }
+
+    public function test_el_qr_se_quema_una_sola_vez(): void
+    {
+        $this->buildClinic();
+        [$event, $other] = [$this->event(), $this->event()];
+        $this->register($event);
+        $attendee = EventAttendee::sole();
+        $this->get("/eventos/registro/{$attendee->token}/qr")->assertNotFound();
+
+        $url = "/admin/events/{$event->id}/checkin";
+        $code = "https://imax.test/eventos/registro/{$attendee->token}";
+        $this->postJson($url, ['code' => $code])->assertUnauthorized();
+        $this->actingAs($this->encargado)->postJson($url, ['code' => $code])->assertForbidden();
+        $this->actingAs($this->admin)->postJson($url, ['code' => $code])->assertJson(['result' => 'unpaid']);
+
+        $this->notify('61', $attendee);
+        $png = $this->get("/eventos/registro/{$attendee->token}/qr")->assertOk()->assertHeader('Content-Type', 'image/png');
+        $this->assertSame('image/png', getimagesizefromstring($png->getContent())['mime']);
+
+        $this->postJson("/admin/events/{$other->id}/checkin", ['code' => $code])->assertJson(['result' => 'other_event']);
+        $this->assertNull($attendee->refresh()->checked_in_at);
+        $this->postJson($url, ['code' => $code])->assertJson(['result' => 'ok', 'attendee' => ['name' => 'Ana', 'folio' => 'CON-0001'], 'counts' => ['entered' => 1, 'paid' => 1]]);
+        $this->postJson($url, ['code' => $code])->assertJson(['result' => 'used', 'counts' => ['entered' => 1]]);
+        $this->postJson($url, ['code' => 'CON-0001'])->assertJson(['result' => 'used']);
+        $this->postJson($url, ['code' => 'CON-9999'])->assertJson(['result' => 'unknown', 'attendee' => null]);
+        $this->postJson($url, ['code' => ''])->assertJsonValidationErrors('code');
+
+        // Quitar la entrada permite usarlo de nuevo; también sirve escribir el folio.
+        $this->get("/admin/events/{$event->id}/scanner")->assertInertia(fn (Page $p) => $p->component('admin/events/Scanner')->where('counts.entered', 1));
+        $this->delete("/admin/events/{$other->id}/attendees/{$attendee->id}/checkin")->assertNotFound();
+        $this->delete("/admin/events/{$event->id}/attendees/{$attendee->id}/checkin")->assertRedirect();
+        $this->postJson($url, ['code' => 'con-0001'])->assertJson(['result' => 'ok']);
+
+        // Sin QR se busca a la persona y se ve si ya pagó.
+        $event->attendees()->create(['name' => 'Eva', 'phone' => '618 765-4321', 'email' => 'eva@example.com', 'status' => 'pending', 'amount' => 500]);
+        $other->attendees()->create(['name' => 'Ana de otro', 'phone' => '1', 'email' => 'ana@example.com', 'status' => 'paid', 'amount' => 0]);
+        $find = fn (string $q) => $this->postJson("{$url}/search", ['q' => $q]);
+        $find('ANA@example.com')->assertJsonCount(1, 'attendees')->assertJson(['attendees' => [['name' => 'Ana', 'status' => 'paid', 'folio' => 'CON-0001']]]);
+        $this->assertNotNull($find('con-0001')->json('attendees.0.checked_in_at'));
+        $find('6187654321')->assertJsonCount(1, 'attendees')->assertJson(['attendees' => [['name' => 'Eva', 'status' => 'pending', 'folio' => null, 'checked_in_at' => null]]]);
+        $find('%%%')->assertJsonCount(0, 'attendees');
+        $find('ab')->assertJsonValidationErrors('q');
+        $this->actingAs($this->encargado)->postJson("{$url}/search", ['q' => 'ana@example.com'])->assertForbidden();
+        $this->actingAs($this->admin);
+
+        // Quien se cobra en el panel también tiene QR.
+        $panel = $event->attendees()->create(['name' => 'Luis', 'phone' => '6181234567', 'status' => 'paid', 'amount' => 0]);
+        $this->get("/eventos/registro/{$panel->token}/qr")->assertOk();
+        $this->get("/admin/events/{$event->id}")->assertInertia(fn (Page $p) => $p
+            ->where('attendees.1.name', 'Eva')->where('attendees.1.ticket_url', null)
+            ->where('attendees.2.name', 'Luis')->where('attendees.2.ticket_url', "/eventos/registro/{$panel->token}"));
+    }
+
+    public function test_la_asistencia_es_aparte_del_pago(): void
+    {
+        $this->buildClinic();
+        $event = $this->event();
+        [$paid, $pending] = array_map(fn ($status) => $event->attendees()->create(['name' => $status, 'phone' => '6181234567', 'status' => $status, 'amount' => 0]), ['paid', 'pending']);
+        $url = fn (EventAttendee $a) => "/admin/events/{$event->id}/attendees/{$a->id}/checkin";
+
+        $this->actingAs($this->encargado)->put($url($paid))->assertForbidden();
+        $this->actingAs($this->admin)->put($url($pending));
+        $this->assertNull($pending->refresh()->checked_in_at);
+
+        $this->put($url($paid));
+        $entered = $paid->refresh()->checked_in_at;
+        $this->assertNotNull($entered);
+        $this->assertSame('paid', $paid->status);
+        // Marcarlo otra vez conserva la hora, y su QR ya cuenta como usado.
+        $this->travel(5)->minutes();
+        $this->put($url($paid));
+        $this->assertEquals($entered, $paid->refresh()->checked_in_at);
+        $this->postJson("/admin/events/{$event->id}/checkin", ['code' => $paid->folio])->assertJson(['result' => 'used']);
+
+        $page = "/admin/events/{$event->id}";
+        $this->get($page)->assertInertia(fn (Page $p) => $p->where('event.ended', false)->whereNot('attendees.0.checked_in_at', null)->where('attendees.1.checked_in_at', null));
+        $this->travelTo('2027-02-02 12:00:00');
+        $this->get($page)->assertInertia(fn (Page $p) => $p->where('event.ended', true));
+        $this->delete($url($paid));
+        $this->assertNull($paid->refresh()->checked_in_at);
+    }
+
+    public function test_iniciales_del_folio(): void
+    {
+        foreach (['Congreso' => 'CON', 'Jornada de la Ética y el Óvalo' => 'JEO', 'Encuentro Virtual' => 'EV2', '2027' => 'E', 'A b c d e f g h' => 'BCDFG'] as $name => $prefix) {
+            $this->assertSame($prefix, (new Event(['name' => (string) $name]))->newFolioPrefix());
+        }
     }
 
     public function test_si_el_correo_falla_el_pago_vale(): void

@@ -6,7 +6,9 @@ use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DeletionController;
 use App\Http\Controllers\Admin\DoctorController;
 use App\Http\Controllers\Admin\EventAttendeeController;
+use App\Http\Controllers\Admin\EventCheckInController;
 use App\Http\Controllers\Admin\EventController;
+use App\Http\Controllers\Admin\EventPartnerController;
 use App\Http\Controllers\Admin\EventTaskController;
 use App\Http\Controllers\Admin\ExpenseController;
 use App\Http\Controllers\Admin\GiveawayController;
@@ -62,11 +64,13 @@ Route::get('notas/{service}', [ReportController::class, 'note'])
 
 Route::prefix('eventos')->name('public-events.')->group(function () {
     Route::get('registro/{attendee:token}', [PublicEventController::class, 'result'])->middleware('throttle:60,1')->name('result');
+    Route::get('registro/{attendee:token}/qr', [PublicEventController::class, 'qr'])->middleware('throttle:60,1')->name('qr');
     Route::post('registro/{attendee:token}/pagar', [PublicEventController::class, 'retry'])->middleware('throttle:10,1')->name('retry');
 
     Route::whereNumber('event')->group(function () {
         Route::get('{event}', [PublicEventController::class, 'show'])->name('show');
         Route::get('{event}/cartel', [PublicEventController::class, 'image'])->name('image');
+        Route::get('{event}/partners/{partner}/logo', [PublicEventController::class, 'partnerLogo'])->whereNumber('partner')->scopeBindings()->name('partner-logo');
         Route::post('{event}/registro', [PublicEventController::class, 'register'])->middleware('throttle:10,1')->name('register');
     });
 });
@@ -201,12 +205,23 @@ Route::middleware(['auth', 'verified'])
             Route::middleware('permission:events.view')->group(function () {
                 Route::get('/', [EventController::class, 'show'])->name('show');
                 Route::get('image', [EventController::class, 'image'])->name('image');
+                Route::get('partners/{partner}/logo', [EventPartnerController::class, 'logo'])->name('partners.logo');
             });
 
             Route::middleware('permission:events.edit')->group(function () {
                 Route::post('tasks', [EventTaskController::class, 'store'])->name('tasks.store');
                 Route::put('tasks/{task}', [EventTaskController::class, 'update'])->name('tasks.update');
                 Route::delete('tasks/{task}', [EventTaskController::class, 'destroy'])->name('tasks.destroy');
+
+                Route::post('partners', [EventPartnerController::class, 'store'])->name('partners.store');
+                Route::put('partners/{partner}', [EventPartnerController::class, 'update'])->name('partners.update');
+                Route::delete('partners/{partner}', [EventPartnerController::class, 'destroy'])->name('partners.destroy');
+
+                Route::get('scanner', [EventCheckInController::class, 'show'])->name('checkin.show');
+                Route::post('checkin', [EventCheckInController::class, 'store'])->name('checkin.store');
+                Route::post('checkin/search', [EventCheckInController::class, 'search'])->name('checkin.search');
+                Route::put('attendees/{attendee}/checkin', [EventCheckInController::class, 'update'])->name('checkin.update');
+                Route::delete('attendees/{attendee}/checkin', [EventCheckInController::class, 'destroy'])->name('checkin.destroy');
 
                 Route::post('attendees', [EventAttendeeController::class, 'store'])->name('attendees.store');
                 Route::put('attendees/{attendee}', [EventAttendeeController::class, 'update'])->name('attendees.update');

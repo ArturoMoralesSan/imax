@@ -67,7 +67,7 @@ class EventConfirmation
             "Evento: {$event->name}",
             "Fecha: {$event->longDate()}",
             $event->location ? "Lugar: {$event->location}" : null,
-            "Folio: {$attendee->folio()}",
+            "Folio: {$attendee->folio}",
             $attendee->token ? route('public-events.result', $attendee->token) : null,
         ]));
     }

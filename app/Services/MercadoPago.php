@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Event;
 use App\Models\EventAttendee;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Client\PendingRequest;
@@ -78,6 +79,8 @@ class MercadoPago
         }
 
         DB::transaction(function () use ($payment, $reference, $paymentId) {
+            // Primero el evento y luego el asistente, igual que al apartar: en otro orden se bloquearían entre sí.
+            Event::query()->whereKey(EventAttendee::query()->where('token', $reference)->value('event_id'))->lockForUpdate()->first();
             $attendee = EventAttendee::query()->where('token', $reference)->lockForUpdate()->first();
 
             if (! $attendee) {

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Public;
 use App\Http\Controllers\Controller;
 use App\Models\Event;
 use App\Models\EventAttendee;
+use App\Models\EventPartner;
 use App\Models\EventPhase;
 use App\Services\EventConfirmation;
 use App\Services\MercadoPago;
@@ -55,6 +56,10 @@ class EventController extends Controller
 
         return Inertia::render('public/EventDetail', [
             'event' => $this->present($event),
+            'partners' => $event->partners->map(fn (EventPartner $p) => [
+                ...$p->only(['id', 'name', 'url']),
+                'logo_url' => $p->logoUrl('public-events.partner-logo'),
+            ]),
             'profiles' => EventAttendee::PROFILES,
             'eventsUrl' => route('home', absolute: false),
         ]);
@@ -63,6 +68,14 @@ class EventController extends Controller
     public function image(Request $request, Event $event): BinaryFileResponse
     {
         $file = $event->imageFile($request->query('field') === 'image_mobile' ? 'image_mobile' : 'image');
+        abort_unless($event->is_public && $file, 404);
+
+        return response()->file($file);
+    }
+
+    public function partnerLogo(Event $event, EventPartner $partner): BinaryFileResponse
+    {
+        $file = $partner->logoFile();
         abort_unless($event->is_public && $file, 404);
 
         return response()->file($file);
@@ -131,16 +144,30 @@ class EventController extends Controller
         return Inertia::render('public/EventResult', [
             'attendee' => [
                 ...$attendee->only(['name', 'status', 'amount', 'phase']),
-                'folio' => $attendee->folio(),
+                'folio' => $attendee->status === 'paid' ? $attendee->folio : null,
+                'qr_url' => $attendee->status === 'paid' ? route('public-events.qr', $attendee->token, false) : null,
                 'emailed_to' => $attendee->emailed_at ? $attendee->email : null,
                 'whatsapp_url' => $attendee->status === 'paid' ? $this->confirmation->shareUrl($attendee) : null,
             ],
-            'event' => [...$event->only(['name', 'location']), 'starts_at' => $this->longDate($event->starts_at)],
+            'event' => [
+                ...$event->only(['name', 'location']),
+                'starts_at' => $this->longDate($event->starts_at),
+                // El cartel solo se entrega mientras el evento esté publicado.
+                'image_url' => $event->is_public ? $event->imageUrl('image', 'public-events.image') ?? $event->imageUrl('image_mobile', 'public-events.image') : null,
+            ],
             // Mercado Pago regresa "null" o "rejected" cuando no se cobró.
             'rejected' => in_array($request->query('status'), ['rejected', 'null'], true),
             'retryUrl' => $event->isListed() ? route('public-events.retry', $attendee->token, false) : null,
             'eventsUrl' => route('home', absolute: false),
         ]);
+    }
+
+    public function qr(EventAttendee $attendee): HttpResponse
+    {
+        $png = $attendee->qrPng();
+        abort_unless($png, 404);
+
+        return response($png, 200, ['Content-Type' => 'image/png', 'Cache-Control' => 'private, max-age=3600']);
     }
 
     /**

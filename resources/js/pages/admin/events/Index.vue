@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
-import { CalendarDays, Eye, Pencil, Plus, Trash2 } from 'lucide-vue-next';
+import { CalendarDays, Eye, Pencil, Plus, ScanLine, Trash2 } from 'lucide-vue-next';
 
 import PageHeader from '@/components/admin/PageHeader.vue';
 import EmptyState from '@/components/shared/EmptyState.vue';
@@ -91,6 +91,7 @@ const remove = (e: EventRow) => confirmDelete(admin.events.destroy(e.id).url, `Â
                             <td>
                                 <div class="row-actions">
                                     <Link :href="admin.events.show(e.id).url" class="action-btn" title="Ver evento"><Eye :size="14" /></Link>
+                                    <Link v-if="can('events.edit')" :href="admin.events.checkin.show(e.id).url" class="action-btn" title="Escanear QR"><ScanLine :size="14" /></Link>
                                     <Link v-if="can('events.edit')" :href="admin.events.edit(e.id).url" class="action-btn action-btn-edit" title="Editar"><Pencil :size="14" /></Link>
                                     <button v-if="can('events.delete')" type="button" class="action-btn action-btn-delete" title="Eliminar" @click="remove(e)"><Trash2 :size="14" /></button>
                                 </div>

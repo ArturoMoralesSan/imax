@@ -2,8 +2,11 @@
 
 namespace App\Models;
 
+use App\Support\QrPng;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class EventAttendee extends Model
 {
@@ -26,7 +29,7 @@ class EventAttendee extends Model
 
     protected function casts(): array
     {
-        return ['amount' => 'float', 'follow_up_on' => 'date', 'hold_until' => 'datetime', 'emailed_at' => 'datetime'];
+        return ['amount' => 'float', 'follow_up_on' => 'date', 'hold_until' => 'datetime', 'emailed_at' => 'datetime', 'checked_in_at' => 'datetime'];
     }
 
     public function event(): BelongsTo
@@ -46,9 +49,48 @@ class EventAttendee extends Model
             ->update(['status' => 'interested', 'hold_until' => null]);
     }
 
-    public function folio(): string
+    /**
+     * Al quedar pagada, la compra recibe su folio y el token de su QR, sin importar si se cobró en línea o en el panel.
+     */
+    public function save(array $options = []): bool
     {
-        return 'EV-'.str_pad((string) $this->id, 5, '0', STR_PAD_LEFT);
+        if ($this->status !== 'paid' || $this->folio) {
+            return parent::save($options);
+        }
+
+        return DB::transaction(function () use ($options) {
+            $this->folio = $this->nextFolio();
+            $this->token ??= (string) Str::uuid();
+
+            return parent::save($options);
+        });
+    }
+
+    /**
+     * Iniciales del evento y consecutivo: CO-0001. El evento se bloquea para que dos compras no tomen el mismo.
+     */
+    private function nextFolio(): string
+    {
+        $event = Event::query()->lockForUpdate()->findOrFail($this->event_id);
+
+        // Otro proceso pudo asignarlo mientras se esperaba el bloqueo.
+        if ($this->exists && $folio = static::query()->whereKey($this->id)->lockForUpdate()->value('folio')) {
+            return $folio;
+        }
+
+        $event->folio_prefix ??= $event->newFolioPrefix();
+        $event->last_folio++;
+        $event->save();
+
+        return sprintf('%s-%04d', $event->folio_prefix, $event->last_folio);
+    }
+
+    /**
+     * Contenido del QR: la dirección de la compra. Lleva el token y no el folio, que se podría adivinar.
+     */
+    public function qrPng(): ?string
+    {
+        return $this->status === 'paid' && $this->token ? QrPng::make(route('public-events.result', $this->token)) : null;
     }
 
     public function addNote(string $note): void

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { ArrowLeft, CalendarCheck, CalendarDays, ExternalLink, Mail, MapPin, MessageCircle, Pencil, Plus, Save, Trash2, UsersRound, Wallet } from 'lucide-vue-next';
-import { computed, ref } from 'vue';
+import { ArrowLeft, CalendarCheck, CalendarDays, Download, ExternalLink, Handshake, Mail, MapPin, MessageCircle, Pencil, Plus, QrCode, Save, ScanLine, Trash2, UsersRound, Wallet } from 'lucide-vue-next';
+import { computed, onBeforeUnmount, ref } from 'vue';
 
 import FormField from '@/components/admin/FormField.vue';
 import PageHeader from '@/components/admin/PageHeader.vue';
@@ -10,6 +10,7 @@ import TaskProgress from '@/components/shared/TaskProgress.vue';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useCan } from '@/composables/useCan';
 import { confirmDelete } from '@/lib/confirm';
+import { downloadCsv } from '@/lib/csv';
 import { isoDate, money, shortDate } from '@/lib/format';
 import admin from '@/routes/admin';
 
@@ -17,8 +18,10 @@ type Method = 'card' | 'transfer' | 'cash' | 'mercado_pago';
 type Status = 'paid' | 'pending' | 'interested';
 type TaskStatus = 'pending' | 'in_progress' | 'done';
 type Task = { id: number; name: string; status: TaskStatus };
+type Partner = { id: number; name: string; url: string | null; logo_url: string };
 type Attendee = {
     id: number;
+    folio: string | null;
     name: string;
     phone: string | null;
     email: string | null;
@@ -28,6 +31,8 @@ type Attendee = {
     payment_method: Method | null;
     phase: string | null;
     emailed_at: string | null;
+    checked_in_at: string | null;
+    ticket_url: string | null;
     whatsapp_url: string | null;
     follow_up_on: string | null;
     notes: string | null;
@@ -41,6 +46,7 @@ const props = defineProps<{
         location: string | null;
         price: number;
         current_price: number;
+        ended: boolean;
         public_url: string | null;
         phases: { id: number; name: string; price: number; starts_at: string; ends_at: string | null; current: boolean }[];
         capacity: number | null;
@@ -50,6 +56,7 @@ const props = defineProps<{
         image_mobile_url: string | null;
     };
     tasks: Task[];
+    partners: Partner[];
     attendees: Attendee[];
     taskStatuses: Record<TaskStatus, string>;
     statuses: Record<Status, string>;
@@ -94,6 +101,42 @@ const setTaskStatus = (t: Task, ev: Event) => {
 };
 const removeTask = (t: Task) => confirmDelete(admin.events.tasks.destroy({ event: props.event.id, task: t.id }).url, `¿Quitar "${t.name}" del checklist?`);
 
+/* Partners */
+const partnerOpen = ref(false);
+const partnerEditing = ref<Partner | null>(null);
+const partnerForm = useForm({ name: '', url: '', logo: null as File | null });
+const logoPreview = ref<string | null>(null);
+const setLogoPreview = (url: string | null) => {
+    if (logoPreview.value?.startsWith('blob:')) {
+        URL.revokeObjectURL(logoPreview.value);
+    }
+
+    logoPreview.value = url;
+};
+onBeforeUnmount(() => setLogoPreview(null));
+const openPartner = (p?: Partner) => {
+    partnerEditing.value = p ?? null;
+    partnerForm.clearErrors();
+    partnerForm.name = p?.name ?? '';
+    partnerForm.url = p?.url ?? '';
+    partnerForm.logo = null;
+    setLogoPreview(p?.logo_url ?? null);
+    partnerOpen.value = true;
+};
+const pickLogo = (ev: Event) => {
+    const file = (ev.target as HTMLInputElement).files?.[0] ?? null;
+    partnerForm.logo = file;
+    setLogoPreview(file ? URL.createObjectURL(file) : (partnerEditing.value?.logo_url ?? null));
+};
+const savePartner = () => {
+    const p = partnerEditing.value;
+    const url = p ? admin.events.partners.update({ event: props.event.id, partner: p.id }).url : admin.events.partners.store(props.event.id).url;
+
+    // PHP solo recibe archivos por POST: al editar se envía el método aparte.
+    partnerForm.transform((data) => (p ? { ...data, _method: 'put' } : data)).post(url, { ...keep, forceFormData: true, onSuccess: () => (partnerOpen.value = false) });
+};
+const removePartner = (p: Partner) => confirmDelete(admin.events.partners.destroy({ event: props.event.id, partner: p.id }).url, `¿Quitar a ${p.name} de los partners?`);
+
 /* Asistentes */
 const badges: Record<Status, string> = { paid: 'badge-green', pending: 'badge-amber', interested: 'badge-blue' };
 const today = isoDate();
@@ -105,17 +148,50 @@ const occupied = computed(() => by('paid').length + by('pending').length);
 const available = computed(() => (props.event.capacity ?? 0) - occupied.value);
 const toContact = computed(() => props.attendees.filter(overdue).length);
 
-const filter = ref<'' | 'contact' | Status>('');
+/* Asistencia: pagar no es asistir. Solo cuenta para quien ya pagó. */
+type Attendance = 'attended' | 'absent';
+const attendance = (a: Attendee): Attendance | null => (a.status !== 'paid' ? null : a.checked_in_at ? 'attended' : 'absent');
+const attendanceLabels = computed<Record<Attendance, string>>(() => ({ attended: 'Asistió', absent: props.event.ended ? 'No asistió' : 'Por llegar' }));
+const attendanceBadges = computed<Record<Attendance, string>>(() => ({ attended: 'badge-green', absent: props.event.ended ? 'badge-red' : 'badge-amber' }));
+const attended = computed(() => props.attendees.filter((a) => attendance(a) === 'attended').length);
+const setAttendance = (a: Attendee, ev: Event) => {
+    const select = ev.target as HTMLSelectElement;
+    const url = { event: props.event.id, attendee: a.id };
+
+    if (select.value === 'attended') {
+        router.put(admin.events.checkin.update(url).url, {}, { ...keep, onFinish: () => (select.value = attendance(props.attendees.find((x) => x.id === a.id) ?? a) ?? '') });
+    } else {
+        // Se pregunta antes: se pierde la hora de entrada y su QR vuelve a servir.
+        select.value = 'attended';
+        void undoCheckIn(a);
+    }
+};
+
+const filter = ref<'' | 'contact' | Status | Attendance>('');
 const search = ref('');
 const visible = computed(() => {
     const text = search.value.trim().toLowerCase();
 
     return props.attendees.filter(
         (a) =>
-            (!filter.value || (filter.value === 'contact' ? overdue(a) : a.status === filter.value)) &&
-            (!text || [a.name, a.phone, a.email].some((v) => v?.toLowerCase().includes(text))),
+            (!filter.value || (filter.value === 'contact' ? overdue(a) : a.status === filter.value || attendance(a) === filter.value)) &&
+            (!text || [a.folio, a.name, a.phone, a.email].some((v) => v?.toLowerCase().includes(text))),
     );
 });
+
+/* Descarga lo que se ve: con el filtro "Asistió" sale la lista para los diplomas. */
+const download = () => {
+    const label = filter.value === 'attended' || filter.value === 'absent' ? attendanceLabels.value[filter.value] : filter.value === 'contact' ? 'Por contactar' : filter.value ? props.statuses[filter.value] : 'Asistentes';
+
+    downloadCsv(`${props.event.name} - ${label}`, [
+        ['Folio', 'Nombre', 'Perfil', 'Correo', 'Teléfono', 'Pago', 'Asistencia', 'Hora de entrada'],
+        ...visible.value.map((a) => {
+            const state = attendance(a);
+
+            return [a.folio, a.name, a.profile ? props.profiles[a.profile] : '', a.email, a.phone, props.statuses[a.status], state ? attendanceLabels.value[state] : '', a.checked_in_at];
+        }),
+    ]);
+};
 
 const open = ref(false);
 const editing = ref<number | null>(null);
@@ -167,6 +243,7 @@ const setStatus = (a: Attendee, ev: Event) => {
     );
 };
 const sendMail = (a: Attendee) => router.post(admin.events.attendees.confirm({ event: props.event.id, attendee: a.id }).url, {}, keep);
+const undoCheckIn = (a: Attendee) => confirmDelete(admin.events.checkin.destroy({ event: props.event.id, attendee: a.id }).url, `¿Quitar la asistencia de ${a.name}?`, 'Su QR podrá usarse otra vez.');
 const removeAttendee = (a: Attendee) => confirmDelete(admin.events.attendees.destroy({ event: props.event.id, attendee: a.id }).url, `¿Eliminar a ${a.name}?`);
 </script>
 
@@ -180,7 +257,7 @@ const removeAttendee = (a: Attendee) => confirmDelete(admin.events.attendees.des
             subtitle="Información, checklist y asistentes del evento."
             :actions="[
                 { label: 'Eventos', href: admin.events.index().url, icon: ArrowLeft, variant: 'secondary' },
-                ...(can('events.edit') ? [{ label: 'Editar evento', href: admin.events.edit(event.id).url, icon: Pencil }] : []),
+                ...(can('events.edit') ? [{ label: 'Escanear QR', href: admin.events.checkin.show(event.id).url, icon: ScanLine, variant: 'secondary' as const }, { label: 'Editar evento', href: admin.events.edit(event.id).url, icon: Pencil }] : []),
             ]"
         />
 
@@ -204,6 +281,11 @@ const removeAttendee = (a: Attendee) => confirmDelete(admin.events.attendees.des
                 <div class="kpi-label">Interesados</div>
                 <div class="kpi-value">{{ by('interested').length }}</div>
                 <div class="kpi-sub">Por confirmar</div>
+            </div>
+            <div class="kpi accent-purple">
+                <div class="kpi-label">Asistieron</div>
+                <div class="kpi-value">{{ attended }}</div>
+                <div class="kpi-sub">{{ plural(by('paid').length - attended, event.ended ? 'pagó y no asistió' : 'por llegar', event.ended ? 'pagaron y no asistieron' : 'por llegar') }}</div>
             </div>
             <div class="kpi accent-red">
                 <div class="kpi-label">Por contactar</div>
@@ -243,6 +325,28 @@ const removeAttendee = (a: Attendee) => confirmDelete(admin.events.attendees.des
                         <p class="description">{{ event.description || 'Sin descripción.' }}</p>
                     </div>
                 </div>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-header">
+                <h2 class="panel-title">Partners</h2>
+                <button v-if="can('events.edit')" type="button" class="admin-btn admin-btn-primary btn-sm" @click="openPartner()"><Plus :size="14" /> Agregar partner</button>
+            </div>
+            <div class="panel-body">
+                <ul v-if="partners.length" class="partners">
+                    <li v-for="p in partners" :key="p.id">
+                        <img :src="p.logo_url" :alt="`Logo de ${p.name}`" />
+                        <strong>{{ p.name }}</strong>
+                        <a v-if="p.url" :href="p.url" target="_blank" rel="noopener" class="link">{{ p.url }}</a>
+                        <span v-else class="muted">Sin enlace</span>
+                        <div v-if="can('events.edit')" class="row-actions">
+                            <button type="button" class="action-btn action-btn-edit" :title="`Editar ${p.name}`" @click="openPartner(p)"><Pencil :size="14" /></button>
+                            <button type="button" class="action-btn action-btn-delete" :title="`Quitar ${p.name}`" @click="removePartner(p)"><Trash2 :size="14" /></button>
+                        </div>
+                    </li>
+                </ul>
+                <EmptyState v-else :icon="Handshake" text="Aún no hay partners" />
             </div>
         </section>
 
@@ -301,20 +405,27 @@ const removeAttendee = (a: Attendee) => confirmDelete(admin.events.attendees.des
                 <p class="muted">Cuentan los pagados y pendientes; los interesados no apartan lugar.</p>
             </div>
             <div class="list-filters">
-                <input v-model="search" type="search" class="admin-form-input" placeholder="Buscar por nombre, teléfono o correo" aria-label="Buscar asistente" />
+                <input v-model="search" type="search" class="admin-form-input" placeholder="Buscar por folio, nombre, teléfono o correo" aria-label="Buscar asistente" />
                 <select v-model="filter" class="admin-form-input" aria-label="Filtrar por estado">
                     <option value="">Todos ({{ attendees.length }})</option>
                     <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }} ({{ by(key).length }})</option>
                     <option value="contact">Por contactar ({{ toContact }})</option>
+                    <optgroup label="Asistencia de quienes pagaron">
+                        <option value="attended">{{ attendanceLabels.attended }} ({{ attended }})</option>
+                        <option value="absent">{{ attendanceLabels.absent }} ({{ by('paid').length - attended }})</option>
+                    </optgroup>
                 </select>
+                <button type="button" class="admin-btn admin-btn-secondary" :disabled="!visible.length" title="Descarga las personas que ves en la lista" @click="download"><Download :size="14" /> Descargar lista</button>
             </div>
             <div class="tbl-wrap">
                 <table class="tbl">
                     <thead>
                         <tr>
+                            <th>Folio</th>
                             <th>Nombre</th>
                             <th>Contacto</th>
-                            <th>Estado</th>
+                            <th>Pago</th>
+                            <th>Asistencia</th>
                             <th class="num">Monto</th>
                             <th>Forma de pago</th>
                             <th>Próximo contacto</th>
@@ -324,6 +435,7 @@ const removeAttendee = (a: Attendee) => confirmDelete(admin.events.attendees.des
                     </thead>
                     <tbody>
                         <tr v-for="a in visible" :key="a.id">
+                            <td class="folio">{{ a.folio || '—' }}</td>
                             <td><strong>{{ a.name }}</strong><small v-if="a.profile" class="muted contact">{{ profiles[a.profile] }}</small></td>
                             <td>
                                 <a v-if="a.phone" :href="`tel:${a.phone}`" class="link contact">{{ a.phone }}</a>
@@ -336,12 +448,23 @@ const removeAttendee = (a: Attendee) => confirmDelete(admin.events.attendees.des
                                 </select>
                                 <span v-else class="badge" :class="badges[a.status]">{{ statuses[a.status] }}</span>
                             </td>
+                            <td>
+                                <template v-if="attendance(a)">
+                                    <select v-if="can('events.edit')" :value="attendance(a)" class="badge status" :class="attendanceBadges[attendance(a)!]" :aria-label="`Asistencia de ${a.name}`" @change="setAttendance(a, $event)">
+                                        <option v-for="(label, key) in attendanceLabels" :key="key" :value="key">{{ label }}</option>
+                                    </select>
+                                    <span v-else class="badge" :class="attendanceBadges[attendance(a)!]">{{ attendanceLabels[attendance(a)!] }}</span>
+                                    <small v-if="a.checked_in_at" class="muted contact">{{ a.checked_in_at }}</small>
+                                </template>
+                                <template v-else>—</template>
+                            </td>
                             <td class="num">{{ money(a.amount) }}<small v-if="a.phase" class="muted contact">{{ a.phase }}</small></td>
                             <td>{{ a.status === 'paid' && a.payment_method ? methods[a.payment_method] : '—' }}</td>
                             <td><span :class="{ 'badge badge-red': overdue(a) }">{{ shortDate(a.follow_up_on) }}</span></td>
                             <td class="notes">{{ a.notes || '—' }}</td>
                             <td v-if="can('events.edit')">
                                 <div class="row-actions">
+                                    <a v-if="a.ticket_url" :href="a.ticket_url" target="_blank" class="action-btn" title="Ver QR"><QrCode :size="14" /></a>
                                     <button v-if="a.status === 'paid' && a.email" type="button" class="action-btn" :title="a.emailed_at ? 'Reenviar confirmación por correo' : 'Enviar confirmación por correo'" @click="sendMail(a)"><Mail :size="14" /></button>
                                     <a v-if="a.whatsapp_url" :href="a.whatsapp_url" target="_blank" rel="noopener" class="action-btn" title="Enviar confirmación por WhatsApp"><MessageCircle :size="14" /></a>
                                     <button type="button" class="action-btn action-btn-edit" title="Editar" @click="openForm(a)"><Pencil :size="14" /></button>
@@ -350,12 +473,35 @@ const removeAttendee = (a: Attendee) => confirmDelete(admin.events.attendees.des
                             </td>
                         </tr>
                         <tr v-if="!visible.length">
-                            <td colspan="8" class="tbl-empty-cell"><EmptyState :icon="UsersRound" :text="attendees.length ? 'Sin resultados' : 'Aún no hay asistentes'" /></td>
+                            <td colspan="10" class="tbl-empty-cell"><EmptyState :icon="UsersRound" :text="attendees.length ? 'Sin resultados' : 'Aún no hay asistentes'" /></td>
                         </tr>
                     </tbody>
                 </table>
             </div>
         </section>
+
+        <Dialog v-model:open="partnerOpen">
+            <DialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg" @interact-outside.prevent>
+                <DialogHeader>
+                    <DialogTitle>{{ partnerEditing ? 'Editar partner' : 'Agregar partner' }}</DialogTitle>
+                    <DialogDescription>El logo se muestra en la página pública del evento.</DialogDescription>
+                </DialogHeader>
+                <form class="modal-form" novalidate @submit.prevent="savePartner">
+                    <FormField label="Nombre" :error="partnerForm.errors.name"><input v-model="partnerForm.name" type="text" maxlength="255" class="admin-form-input" /></FormField>
+                    <FormField label="Enlace" optional :error="partnerForm.errors.url" help="Se abre al hacer clic en el logo.">
+                        <input v-model="partnerForm.url" type="url" maxlength="255" class="admin-form-input" placeholder="https://www.empresa.com" />
+                    </FormField>
+                    <FormField label="Logo" :error="partnerForm.errors.logo" :help="`JPG, PNG o WEBP de hasta 5 MB.${partnerEditing ? ' Si no eliges otro, se conserva el actual.' : ''}`">
+                        <input type="file" accept="image/jpeg,image/png,image/webp" class="admin-form-input" @change="pickLogo" />
+                    </FormField>
+                    <img v-if="logoPreview" :src="logoPreview" alt="Vista previa del logo" class="logo-preview" />
+                    <div class="form-actions">
+                        <button type="button" class="admin-btn admin-btn-secondary" @click="partnerOpen = false">Cancelar</button>
+                        <button type="submit" class="admin-btn admin-btn-primary" :disabled="partnerForm.processing"><Save :size="14" /> {{ partnerForm.processing ? 'Guardando…' : 'Guardar' }}</button>
+                    </div>
+                </form>
+            </DialogContent>
+        </Dialog>
 
         <!-- Un clic fuera no lo cierra: se perdería lo capturado. -->
         <Dialog v-model:open="open">
@@ -364,7 +510,7 @@ const removeAttendee = (a: Attendee) => confirmDelete(admin.events.attendees.des
                     <DialogTitle>{{ editing ? 'Editar asistente' : 'Agregar asistente' }}</DialogTitle>
                     <DialogDescription>{{ event.name }}</DialogDescription>
                 </DialogHeader>
-                <form class="attendee-form" novalidate @submit.prevent="save">
+                <form class="modal-form" novalidate @submit.prevent="save">
                     <div class="admin-form-grid">
                         <FormField label="Nombre" :error="form.errors.name"><input v-model="form.name" type="text" maxlength="255" class="admin-form-input" /></FormField>
                         <FormField label="Teléfono" :error="form.errors.phone"><input v-model="form.phone" type="tel" maxlength="20" class="admin-form-input" /></FormField>
@@ -577,7 +723,36 @@ const removeAttendee = (a: Attendee) => confirmDelete(admin.events.attendees.des
     margin-bottom: 10px;
 }
 
-.attendee-form {
+.partners {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 12px;
+}
+
+.partners li {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--sc-page-border-soft);
+    border-radius: 10px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.partners img,
+.logo-preview {
+    width: 100%;
+    height: 90px;
+    object-fit: contain;
+}
+
+.partners .row-actions {
+    margin-top: auto;
+}
+
+.modal-form {
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -626,6 +801,11 @@ const removeAttendee = (a: Attendee) => confirmDelete(admin.events.attendees.des
     flex: 1 1 200px;
     max-width: 340px;
     height: 36px;
+}
+
+.folio {
+    font-weight: 700;
+    white-space: nowrap;
 }
 
 .contact {
